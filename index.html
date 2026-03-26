@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>VoidPulse | Architect FX</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <style>
+        :root { 
+            --bg: #000; --surf: #0d0d0d; --cyan: #00f2fe; --gold: #ffd700; 
+            --grey: #1a1a1a; --green: #39ff14; --red: #ff3b30; 
+        }
+        
+        * { box-sizing: border-box; font-family: 'Courier New', monospace; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        
+        /* FLEXIBLE BASE - Critical for mobile height */
+        html, body { 
+            height: 100%; 
+            width: 100%; 
+            overflow: hidden; 
+            background: var(--bg); 
+            color: #fff;
+        }
+
+        body { display: flex; flex-direction: column; }
+
+        /* RAINBOW PIN */
+        #global-pin { 
+            display: none; 
+            background: linear-gradient(90deg, #ff0000, #ff7f00, #ffff00, #00ff00, #0000ff, #4b0082, #8b00ff);
+            background-size: 400% 400%;
+            animation: rainbow 5s ease infinite;
+            color: #fff; padding: 8px; font-size: 11px; font-weight: 900; 
+            text-align: center; z-index: 1000; text-shadow: 1px 1px 2px #000;
+            flex-shrink: 0;
+        }
+
+        /* FX OVERLAYS */
+        #fx-canvas { position: fixed; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index: 999; opacity: 0.3; display: none; }
+        .glitch-active { animation: glitch-shake 0.2s infinite; }
+        .pulse-active * { box-shadow: 0 0 10px var(--cyan) !important; border-color: var(--cyan) !important; transition: 0.3s; }
+        .void-active { box-shadow: inset 0 0 100px #000, inset 0 0 50px #400; }
+
+        #pulse-radar { background: #080808; padding: 8px 15px; border-bottom: 1px solid #222; display: flex; align-items: center; justify-content: space-between; font-size: 11px; flex-shrink: 0; }
+        #nav { display: flex; background: var(--surf); border-bottom: 1px solid #333; height: 50px; flex-shrink: 0; }
+        .tab { flex: 1; line-height: 50px; text-align: center; color: #555; font-weight: bold; font-size: 12px; cursor: pointer; }
+        .tab.active { color: #fff; border-bottom: 3px solid var(--cyan); }
+
+        /* SCROLLABLE VIEWPORT */
+        #main-view, #dm-view, #profile-box, #user-inspector { 
+            flex: 1; 
+            overflow-y: auto; 
+            display: none; 
+            flex-direction: column;
+            padding: 15px;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        /* REPLY BOX */
+        #reply-context { display: none; background: #111; padding: 8px 15px; font-size: 11px; border-top: 1px solid var(--cyan); color: var(--cyan); justify-content: space-between; align-items: center; }
+        .reply-box { font-size: 10px; background: rgba(255,255,255,0.05); padding: 5px 8px; border-radius: 5px; margin-bottom: 4px; border-left: 2px solid var(--cyan); }
+
+        /* MESSAGES */
+        .msg-row { margin-bottom: 15px; display: flex; flex-direction: column; max-width: 85%; animation: fadeIn 0.3s; }
+        .me { align-self: flex-end; } .them { align-self: flex-start; }
+        .bubble { padding: 12px 16px; border-radius: 18px; font-size: 14px; word-wrap: break-word; color: #fff; border: 1px solid transparent; position: relative; }
+        .sender-tag { font-size: 9px; margin-top: 5px; opacity: 0.6; cursor: pointer; display: flex; gap: 8px; }
+
+        .card { background: var(--grey); border: 1px solid #333; padding: 15px; border-radius: 15px; margin-bottom: 20px; }
+        label { font-size: 9px; color: #666; text-transform: uppercase; display: block; margin-bottom: 5px; }
+        input, select, textarea { width: 100%; background: #000; border: 1px solid #333; color: #fff; padding: 12px; border-radius: 10px; outline: none; margin-bottom: 10px; }
+        .btn { width: 100%; padding: 12px; border: none; border-radius: 10px; font-weight: bold; cursor: pointer; margin-bottom: 5px; }
+        .btn-cyan { background: var(--cyan); color: #000; }
+        .btn-fx { background: #333; color: #fff; font-size: 10px; }
+
+        /* THE STICKY BOTTOM DOCK */
+        #bottom-dock {
+            flex-shrink: 0;
+            background: var(--surf);
+            border-top: 1px solid #333;
+            z-index: 1001;
+        }
+
+        #input-area { padding: 10px; display: flex; height: 60px; align-items: center; }
+        #minput { flex: 1; border-radius: 20px; background: #000; border: 1px solid #333; color: #fff; padding: 10px 15px; font-size: 16px; }
+
+        @keyframes rainbow { 0%{background-position:0% 50%} 50%{background-position:100% 50%} 100%{background-position:0% 50%} }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes glitch-shake { 0% { transform: translate(0); } 20% { transform: translate(-2px, 2px); } 40% { transform: translate(-2px, -2px); } 60% { transform: translate(2px, 2px); } 80% { transform: translate(2px, -2px); } 100% { transform: translate(0); } }
+    </style>
+</head>
+<body id="body-main">
+
+    <canvas id="fx-canvas"></canvas>
+    <div id="global-pin">📢 ARCHITECT SIGNAL: <span id="pin-text">...</span></div>
+
+    <div id="pulse-radar">
+        <div style="color:var(--green);">● <span id="online-count">0</span> ONLINE</div>
+        <div id="context-label" style="color:#555">GLOBAL FEED</div>
+    </div>
+
+    <div id="nav">
+        <div id="t1" class="tab active" onclick="go('feed')">FEED</div>
+        <div id="t2" class="tab" onclick="go('dm')">DMs</div>
+        <div id="t3" class="tab" onclick="go('menu')">DNA</div>
+    </div>
+
+    <div id="main-view" style="display: flex;"></div>
+
+    <div id="dm-view">
+        <h3 style="font-size:11px; color:var(--cyan); margin-bottom:15px; letter-spacing:2px;">SECURE CHANNELS</h3>
+        <div id="dm-list"></div>
+    </div>
+
+    <div id="user-inspector">
+        <button onclick="go('feed')" style="background:none; border:none; color:#555; margin-bottom:20px;">← BACK</button>
+        <div class="card">
+            <h2 id="ins-name" style="color:var(--cyan)">--</h2>
+            <p id="ins-bio" style="font-size:13px; color:#aaa; margin:10px 0;"></p>
+            <div style="display:flex; gap:20px; font-size:11px; color:#666;">
+                <span>AGE: <b id="ins-age">--</b></span>
+                <span>STATUS: <b id="ins-rel">--</b></span>
+            </div>
+        </div>
+        <button class="btn btn-cyan" id="dm-trigger-btn">SEND DIRECT MESSAGE</button>
+    </div>
+
+    <div id="profile-box">
+        <div id="owner-console" style="display:none;" class="card">
+            <label style="color:var(--gold)">👑 ARCHITECT FX CONTROL</label>
+            <input type="text" id="pin-input" placeholder="Broadcast Message...">
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:5px;">
+                <button class="btn btn-fx" onclick="triggerFX('matrix')">MATRIX</button>
+                <button class="btn btn-fx" onclick="triggerFX('glitch')">GLITCH</button>
+                <button class="btn btn-fx" onclick="triggerFX('pulse')">PULSE</button>
+                <button class="btn btn-fx" onclick="triggerFX('void')">VOID</button>
+                <button class="btn btn-fx" style="grid-column: span 2; background:var(--gold); color:#000;" onclick="db.ref('pin').set(document.getElementById('pin-input').value)">SET RAINBOW PIN</button>
+                <button class="btn btn-fx" style="grid-column: span 2; background:var(--red);" onclick="db.ref('fx').set('none'); db.ref('pin').remove();">KILL ALL FX</button>
+            </div>
+        </div>
+        <div class="card">
+            <label>Identity DNA</label>
+            <input type="text" id="edit-name" placeholder="Name">
+            <textarea id="edit-bio" placeholder="Bio" rows="2"></textarea>
+            <div style="display:flex; gap:10px;">
+                <input type="number" id="edit-age" placeholder="Age">
+                <select id="edit-rel"><option>Single</option><option>Linked</option><option>Hidden</option></select>
+            </div>
+            <div style="display:flex; justify-content:space-around; margin-top:10px;">
+                <div><label>Identity</label><input type="color" id="edit-dp-clr"></div>
+                <div><label>Bubble</label><input type="color" id="edit-msg-clr"></div>
+            </div>
+        </div>
+        <button onclick="saveDNA()" class="btn btn-cyan">SAVE CHANGES</button>
+    </div>
+
+    <div id="bottom-dock">
+        <div id="reply-context">
+            <span>Replying to: <b id="reply-user-label">...</b></span>
+            <span onclick="cancelReply()" style="color:var(--red); font-weight:bold; cursor:pointer;">X</span>
+        </div>
+        <div id="input-area">
+            <input type="text" id="minput" placeholder="Transmit..." onkeypress="if(event.key==='Enter') send()">
+            <button onclick="send()" style="background:none; border:none; color:var(--cyan); font-weight:bold; padding:0 15px;">SEND</button>
+        </div>
+    </div>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyDmolCa7WV2lT5AdXVEJtT8fNJUoNFgboo",
+        authDomain: "text-eceb7.firebaseapp.com",
+        projectId: "text-eceb7",
+        databaseURL: "https://text-eceb7-default-rtdb.asia-southeast1.firebasedatabase.app/",
+        storageBucket: "text-eceb7.firebasestorage.app",
+        messagingSenderId: "492896499098",
+        appId: "1:492896499098:web:e7742f48bbc390adcef623"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let myData = JSON.parse(localStorage.getItem('v_dna')) || { 
+        name: "AGENT_" + Math.floor(Math.random()*999), age: 17, rel: "Single", bio: "...", dpClr: "#00f2fe", msgClr: "#1a1a1a"
+    };
+
+    let chatMode = 'feed', targetDM = null, chatRef, replyData = null;
+
+    function init() {
+        const pRef = db.ref(`presence/${myData.name.replace(/\s/g, '_')}`);
+        db.ref(".info/connected").on("value", s => { if(s.val()){ pRef.onDisconnect().remove(); pRef.set(true); }});
+        db.ref("presence").on("value", s => document.getElementById('online-count').innerText = s.numChildren());
+        
+        db.ref('pin').on('value', s => {
+            document.getElementById('global-pin').style.display = s.exists() ? 'block' : 'none';
+            document.getElementById('pin-text').innerText = s.val();
+        });
+
+        db.ref('fx').on('value', s => applyFX(s.val()));
+
+        db.ref(`dm_index/${myData.name.replace(/\s/g, '_')}`).on('value', s => {
+            const list = document.getElementById('dm-list');
+            list.innerHTML = '';
+            s.forEach(child => {
+                const div = document.createElement('div');
+                div.className = 'dm-item';
+                div.style = "background:var(--grey); padding:15px; border-radius:12px; margin-bottom:10px; display:flex; justify-content:space-between; border:1px solid #333";
+                div.innerHTML = `<span class="dm-name" style="color:var(--cyan); font-weight:bold;">${child.key}</span><button class="btn btn-cyan" style="width:auto; padding:5px 15px; margin:0;" onclick="openDM('${child.key}')">OPEN</button>`;
+                list.appendChild(div);
+            });
+        });
+        syncChat('feed');
+    }
+
+    function triggerFX(type) { db.ref('fx').set(type); }
+
+    function applyFX(type) {
+        const b = document.getElementById('body-main');
+        const c = document.getElementById('fx-canvas');
+        b.classList.remove('glitch-active', 'pulse-active', 'void-active');
+        c.style.display = 'none';
+
+        if(type === 'matrix') {
+            c.style.display = 'block';
+            startMatrix();
+        } else if(type === 'glitch') {
+            b.classList.add('glitch-active');
+        } else if(type === 'pulse') {
+            b.classList.add('pulse-active');
+        } else if(type === 'void') {
+            b.classList.add('void-active');
+        }
+    }
+
+    function startMatrix() {
+        const c = document.getElementById('fx-canvas');
+        const ctx = c.getContext('2d');
+        c.width = window.innerWidth; c.height = window.innerHeight;
+        const letters = "VOIDPULSE01";
+        const fontSize = 10;
+        const columns = c.width / fontSize;
+        const drops = Array(Math.floor(columns)).fill(1);
+        function draw() {
+            ctx.fillStyle = "rgba(0,0,0,0.05)";
+            ctx.fillRect(0,0,c.width,c.height);
+            ctx.fillStyle = "#00f2fe";
+            ctx.font = fontSize + "px arial";
+            for(let i=0; i<drops.length; i++) {
+                const text = letters[Math.floor(Math.random()*letters.length)];
+                ctx.fillText(text, i*fontSize, drops[i]*fontSize);
+                if(drops[i]*fontSize > c.height && Math.random() > 0.975) drops[i] = 0;
+                drops[i]++;
+            }
+        }
+        setInterval(draw, 33);
+    }
+
+    function go(mode) {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('#main-view, #dm-view, #profile-box, #user-inspector').forEach(v => v.style.display = 'none');
+        
+        // Always keep bottom-dock visible for feed/dm
+        document.getElementById('bottom-dock').style.display = (mode === 'menu' || mode === 'none') ? 'none' : 'block';
+
+        if(mode === 'feed') {
+            document.getElementById('main-view').style.display = 'flex';
+            document.getElementById('t1').classList.add('active');
+            chatMode = 'feed'; syncChat('feed');
+        } else if(mode === 'dm') {
+            document.getElementById('dm-view').style.display = 'flex';
+            document.getElementById('t2').classList.add('active');
+        } else if(mode === 'menu') {
+            document.getElementById('profile-box').style.display = 'flex';
+            document.getElementById('t3').classList.add('active');
+            loadEditor();
+        }
+    }
+
+    function syncChat(type) {
+        if(chatRef) chatRef.off();
+        let path = (type === 'feed') ? 'msgs/global' : `dms/${[myData.name, targetDM].sort().join('_').replace(/\s/g, '')}`;
+        chatRef = db.ref(path).limitToLast(40);
+        chatRef.on('value', s => {
+            const v = document.getElementById('main-view');
+            v.innerHTML = '';
+            s.forEach(c => render(c.val()));
+            v.scrollTop = v.scrollHeight;
+        });
+    }
+
+    function render(d) {
+        const isMe = d.user === myData.name;
+        const row = document.createElement('div');
+        row.className = `msg-row ${isMe ? 'me' : 'them'}`;
+        let replyHtml = d.reply ? `<div class="reply-box"><b>${d.reply.user}:</b> ${d.reply.text}</div>` : '';
+        row.innerHTML = `
+            <div class="bubble" style="background:${d.msgClr}; border:1px solid ${d.dpClr}">${replyHtml}${d.text}</div>
+            <div class="sender-tag">
+                <span style="color:${d.dpClr}" onclick="inspectUser('${d.user}', '${d.bio}', '${d.age}', '${d.rel}', '${d.dpClr}')">${d.user}</span>
+                <span style="color:var(--cyan);" onclick="setReply('${d.user}', '${d.text}')">REPLY</span>
+            </div>`;
+        document.getElementById('main-view').appendChild(row);
+    }
+
+    function setReply(user, text) {
+        replyData = { user, text };
+        document.getElementById('reply-context').style.display = 'flex';
+        document.getElementById('reply-user-label').innerText = user;
+    }
+
+    function cancelReply() { replyData = null; document.getElementById('reply-context').style.display = 'none'; }
+
+    function openDM(name) {
+        chatMode = 'dm'; targetDM = name;
+        db.ref(`dm_index/${myData.name.replace(/\s/g, '_')}/${name}`).set(true);
+        db.ref(`dm_index/${name.replace(/\s/g, '_')}/${myData.name}`).set(true);
+        go('feed'); document.getElementById('context-label').innerText = "DM: " + name;
+        syncChat('dm');
+    }
+
+    function send() {
+        const i = document.getElementById('minput');
+        if(!i.value.trim()) return;
+        if(i.value === "1299") { myData.isOwner = true; myData.name = "Owner"; saveLocal(); location.reload(); return; }
+        let path = (chatMode === 'feed') ? 'msgs/global' : `dms/${[myData.name, targetDM].sort().join('_').replace(/\s/g, '')}`;
+        db.ref(path).push({
+            user: myData.name, text: i.value, age: myData.age, rel: myData.rel, 
+            bio: myData.bio, dpClr: myData.dpClr, msgClr: myData.msgClr, reply: replyData
+        });
+        i.value = ''; cancelReply();
+    }
+
+    function inspectUser(name, bio, age, rel, dpClr) {
+        if(name === myData.name) return go('menu');
+        go('none');
+        document.getElementById('user-inspector').style.display = 'flex';
+        document.getElementById('ins-name').innerText = name;
+        document.getElementById('ins-name').style.color = dpClr;
+        document.getElementById('ins-bio').innerText = bio || '...';
+        document.getElementById('ins-age').innerText = age || '--';
+        document.getElementById('ins-rel').innerText = rel || '--';
+        document.getElementById('dm-trigger-btn').onclick = () => openDM(name);
+    }
+
+    function loadEditor() {
+        document.getElementById('edit-name').value = myData.name;
+        document.getElementById('edit-bio').value = myData.bio;
+        document.getElementById('edit-age').value = myData.age;
+        document.getElementById('edit-rel').value = myData.rel;
+        document.getElementById('edit-dp-clr').value = myData.dpClr;
+        document.getElementById('edit-msg-clr').value = myData.msgClr;
+        document.getElementById('owner-console').style.display = (myData.isOwner || myData.name === "Owner") ? 'block' : 'none';
+    }
+
+    function saveDNA() {
+        myData.name = document.getElementById('edit-name').value.trim();
+        myData.bio = document.getElementById('edit-bio').value;
+        myData.age = document.getElementById('edit-age').value;
+        myData.rel = document.getElementById('edit-rel').value;
+        myData.dpClr = document.getElementById('edit-dp-clr').value;
+        myData.msgClr = document.getElementById('edit-msg-clr').value;
+        saveLocal(); location.reload();
+    }
+
+    function saveLocal() { localStorage.setItem('v_dna', JSON.stringify(myData)); }
+
+    init();
+</script>
+</body>
+</html>
